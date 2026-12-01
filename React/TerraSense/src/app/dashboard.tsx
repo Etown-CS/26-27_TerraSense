@@ -1,16 +1,7 @@
-import {
-  ActionSheetIOS,
-  Alert,
-  Image,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { 
+          ActionSheetIOS, Alert, Image, Modal, Platform, 
+          Pressable, ScrollView, StyleSheet, Text, TextInput, View
+       } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useEffect, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
