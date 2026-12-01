@@ -1,24 +1,26 @@
-import { Alert, FlatList, StyleSheet, View } from 'react-native';
+import { Alert, FlatList, Image, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import Button from '@/components/ui/button';
 
-import { collection, getDocs } from 'firebase/firestore/lite';
+import { doc, getDoc } from 'firebase/firestore';
 import { db, realtimeDb } from '@/lib/firebase';
 import { onValue, ref } from 'firebase/database';
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { plantId } = useLocalSearchParams<{ plantId?: string }>();
   
   type Plant = {
     plant_id: string;
     plant_name: string;
     node_id?: string;
+    image_uri?: string;
     ideal_humidity_pct?: number;
     ideal_light_lvl?: number;
     ideal_temp?: number;
@@ -136,31 +138,48 @@ export default function HomeScreen() {
       let active = true;
 
       async function loadPlants() {
+        setLoading(true);
+        setPlants([]);
+        setError(null);
+        if (!plantId) {
+          if (active) {
+            setError('No plant selected. Return to the dashboard and choose a plant.');
+            setLoading(false);
+          }
+          return;
+        }
+
         try {
-          const snapshot = await getDocs(collection(db, 'plants'));
-          const results: Plant[] = snapshot.docs.map((plantDoc) => {
-            const data = plantDoc.data();
-            return {
-              plant_id: plantDoc.id,
-              plant_name: typeof data.plant_name === 'string' ? data.plant_name : 'Unnamed plant',
-              node_id: typeof data.node_id === 'string' ? data.node_id : undefined,
-              ideal_humidity_pct:
-                typeof data.ideal_humidity_pct === 'number'
-                  ? data.ideal_humidity_pct
-                  : undefined,
-              ideal_light_lvl:
-                typeof data.ideal_light_lvl === 'number' ? data.ideal_light_lvl : undefined,
-              ideal_temp: typeof data.ideal_temp === 'number' ? data.ideal_temp : undefined,
-              ideal_moisture_lvl:
-                typeof data.ideal_moisture_lvl === 'number'
-                  ? data.ideal_moisture_lvl
-                  : undefined,
-            };
+          const mapPlant = (id: string, data: Record<string, unknown>): Plant => ({
+            plant_id: id,
+            plant_name: typeof data.plant_name === 'string' ? data.plant_name : 'Unnamed plant',
+            node_id: typeof data.node_id === 'string' ? data.node_id : undefined,
+            image_uri:
+              typeof data.image_uri === 'string' && data.image_uri.length > 0
+                ? data.image_uri
+                : undefined,
+            ideal_humidity_pct:
+              typeof data.ideal_humidity_pct === 'number'
+                ? data.ideal_humidity_pct
+                : undefined,
+            ideal_light_lvl:
+              typeof data.ideal_light_lvl === 'number'
+                ? data.ideal_light_lvl
+                : undefined,
+            ideal_temp: typeof data.ideal_temp === 'number' ? data.ideal_temp : undefined,
+            ideal_moisture_lvl:
+              typeof data.ideal_moisture_lvl === 'number'
+                ? data.ideal_moisture_lvl
+                : undefined,
           });
+          const snapshot = await getDoc(doc(db, 'plants', plantId));
 
           if (active) {
-            setPlants(results);
-            setError(null);
+            if (snapshot.exists()) {
+              setPlants([mapPlant(snapshot.id, snapshot.data())]);
+            } else {
+              setError('Selected plant was not found.');
+            }
           }
         } catch (err) {
           if (active) setError('Could not load plants');
@@ -174,7 +193,7 @@ export default function HomeScreen() {
       return () => {
         active = false;
       };
-    }, [])
+    }, [plantId])
   );
 
   return (
@@ -182,7 +201,15 @@ export default function HomeScreen() {
       <SafeAreaView style={styles.safeArea}>
         <ThemedView style={styles.heroSection}>
 
-        <ThemedText type="subtitle" style={styles.title}>Your Plants</ThemedText>
+        <Button
+          title="Back to Dashboard"
+          onPress={() => router.dismissTo('/dashboard')}
+          style={styles.backButton}
+        />
+
+        <ThemedText type="subtitle" style={styles.title}>
+          {loading ? 'Loading plant...' : plants[0]?.plant_name ?? 'Plant details'}
+        </ThemedText>
 
         {loading ? (
           <ThemedText>Loading Plants...</ThemedText>
@@ -190,6 +217,7 @@ export default function HomeScreen() {
           <ThemedText>{error}</ThemedText>
         ) : (
           <FlatList
+            style={styles.plantList}
             data={plants}
             keyExtractor={(plant) => plant.plant_id}
             ListEmptyComponent={<ThemedText>No plants</ThemedText>}
@@ -200,7 +228,13 @@ export default function HomeScreen() {
 
               return (
                 <View style={styles.plantCard}>
-                  <ThemedText type="smallBold">{item.plant_name}</ThemedText>
+                  {item.image_uri && (
+                    <Image
+                      source={{ uri: item.image_uri }}
+                      style={styles.plantImage}
+                      resizeMode="cover"
+                    />
+                  )}
                   {nodeId ? (
                     <>
                       <ThemedText>Node: {nodeId}</ThemedText>
@@ -286,6 +320,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     flex: 1,
   },
+  backButton: {
+    position: 'absolute',
+    top: Spacing.two,
+    left: Spacing.three,
+    zIndex: 1,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one,
+  },
   code: {
     textTransform: 'uppercase',
   },
@@ -307,8 +349,19 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   plantCard: {
+    alignSelf: 'stretch',
     padding: 12,
     marginVertical:6,
-    borderRadius: 8
-  }
+    borderRadius: 8,
+  },
+  plantList: {
+    alignSelf: 'stretch',
+    flex: 1,
+  },
+  plantImage: {
+    width: '100%',
+    height: 220,
+    borderRadius: 12,
+    marginBottom: Spacing.three,
+  },
 });

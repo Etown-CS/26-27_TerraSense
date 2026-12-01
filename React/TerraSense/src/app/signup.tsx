@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link, useRouter } from 'expo-router';
 
 import {auth, db} from '@/lib/firebase';
-import { doc, setDoc } from '@firebase/firestore';
+import { doc, setDoc } from 'firebase/firestore';
 import {createUserWithEmailAndPassword} from 'firebase/auth';
 
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
@@ -44,10 +44,12 @@ export default function Signup() {
             const userID = userCredentials.user.uid;
             await setDoc(doc(db, 'users', userID), {
               email: normalizedEmail,
-              password: password,
               createdAt: new Date().toISOString(),
               userID: userID,
             });
+            setEmail('');
+            setPassword('');
+            setConfirmPassword('');
             Alert.alert('Success', 'Account created successfully.')
             router.push('/login');
           } catch (error) {

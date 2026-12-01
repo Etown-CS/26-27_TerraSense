@@ -3,6 +3,9 @@ import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useState } from 'react';
 
+import {auth, db} from '@/lib/firebase';
+import { signInWithEmailAndPassword } from 'firebase/auth';
+
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import LoginField from '@/components/ui/LoginField';
 import { ThemedText } from '@/components/themed-text';
@@ -16,23 +19,31 @@ export default function Login() {
         const [showPassword, setShowPassword] = useState(false);
         const toggleShowPassword = () => {setShowPassword(current => !current);};
 
-        const authenticate = async (username, password) => {
-          // Implement authentication logic here
-          return true;
+        const authenticate = async (username: string, password: string) => {
+          try {
+            const userCredentials = await signInWithEmailAndPassword(auth, username, password);
+            const user = userCredentials.user;
+            return user.uid;
+          } catch (error) {
+                console.error("Login error: ", error);
+                return null;
+            }
         }
 
         const handleLogin = async () => {
-          if(username && password) {
-            const result = await authenticate(username, password);
-            if(result){
-              router.push('/');
-            }
-          } else if(!username || !password) {
+          if(!username || !password) {
             Alert.alert('Error', 'Please fill in all fields to login.')
-          } else {
-            Alert.alert('Error', 'Invalid username or password. Please try again.')
+            return;
           }
-          
+
+          const result = await authenticate(username, password);
+          if(result) {
+            setUsername('');
+            setPassword('');
+            router.push('/dashboard');
+          } else {
+            Alert.alert('Login failed', 'Invalid email or password. Please try again.');
+          }
         }
 
     return (

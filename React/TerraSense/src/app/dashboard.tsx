@@ -1,15 +1,29 @@
-import { Alert, Image, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActionSheetIOS,
+  Alert,
+  Image,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useEffect, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
-import { addDoc, collection, getDocs } from 'firebase/firestore/lite';
+import { addDoc, collection, getDocs } from 'firebase/firestore';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { useRouter } from 'expo-router';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
 import Button from '@/components/ui/button';
 import PlantDropdown from '@/components/ui/PlantDropdown';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 
 type Plant = {
   plant_id: string;
@@ -19,12 +33,20 @@ type Plant = {
 };
 
 export default function HomeScreen() {
+  const router = useRouter();
   const [modalVisible, setModalVisible] = useState(false);
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [plantName, setPlantName] = useState('');
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
   const [plants, setPlants] = useState<Plant[]>([]);
   const [saving, setSaving] = useState(false);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  useEffect(() => onAuthStateChanged(auth, (user) => {
+    setCurrentUser(user);
+    setAuthChecked(true);
+  }), []);
 
   useEffect(() => {
     let active = true;
@@ -60,6 +82,16 @@ export default function HomeScreen() {
     setImageUri(null);
     setModalVisible(false);
   }
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+      router.replace('/login');
+    } catch (error) {
+      console.error('Error signing out:', error);
+      Alert.alert('Could not log out', 'Please try again.');
+    }
+  };
 
   const handleAddModal = async () => {
     const name = plantName.trim();
@@ -112,6 +144,61 @@ export default function HomeScreen() {
     }
   };
 
+  const takePhoto = async () => {
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert(
+          'Camera permission required',
+          'Allow camera access to take a plant photo, or upload one from your photo library.'
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.8,
+      });
+
+      if (!result.canceled) {
+        setImageUri(result.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Unable to take a photo:', error);
+      Alert.alert('Camera unavailable', 'Please try again or upload a photo from your library.');
+    }
+  };
+
+  const choosePhotoSource = () => {
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options: ['Take photo', 'Choose from library', 'Cancel'],
+          cancelButtonIndex: 2,
+          title: 'Add a plant photo',
+        },
+        (buttonIndex) => {
+          if (buttonIndex === 0) void takePhoto();
+          if (buttonIndex === 1) void pickImage();
+        }
+      );
+      return;
+    }
+
+    if (Platform.OS === 'android') {
+      Alert.alert('Add a plant photo', 'Choose a source', [
+        { text: 'Take photo', onPress: () => { void takePhoto(); } },
+        { text: 'Choose from library', onPress: () => { void pickImage(); } },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+      return;
+    }
+
+    void pickImage();
+  };
+
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
@@ -121,7 +208,19 @@ export default function HomeScreen() {
 
         <ScrollView style={styles.plantList} contentContainerStyle={styles.plantListContent}>
           {plants.map((plant) => (
-            <View key={plant.plant_id} style={styles.plantCard}>
+            <Pressable
+              key={plant.plant_id}
+              onPress={() => router.push({
+                pathname: '/',
+                params: { plantId: plant.plant_id },
+              })}
+              accessibilityRole="button"
+              accessibilityLabel={`View ${plant.plant_name} details`}
+              style={({ pressed }) => [
+                styles.plantCard,
+                pressed && styles.plantCardPressed,
+              ]}
+            >
               {plant.image_uri && (
                 <Image source={{ uri: plant.image_uri }} style={styles.plantCardImage} />
               )}
@@ -129,7 +228,7 @@ export default function HomeScreen() {
                 <ThemedText type="smallBold">{plant.plant_name}</ThemedText>
                 {plant.node_id && <ThemedText type="small">{plant.node_id}</ThemedText>}
               </View>
-            </View>
+            </Pressable>
           ))}
         </ScrollView>
 
@@ -139,7 +238,35 @@ export default function HomeScreen() {
           style={styles.addPlantButton}
         />
 
-        
+        <View style={styles.authControls}>
+          <View style={styles.authTag}>
+            <View style={[
+              styles.authIndicator,
+              currentUser ? styles.signedInIndicator : styles.signedOutIndicator,
+            ]} />
+            <ThemedText
+              type="small"
+              numberOfLines={1}
+              style={styles.authEmail}
+            >
+              {!authChecked
+                ? 'Checking sign-in...'
+                : currentUser
+                  ? currentUser.email ?? 'Signed in'
+                  : 'Not signed in'}
+            </ThemedText>
+          </View>
+          {authChecked && currentUser && (
+            <Pressable
+              onPress={handleLogout}
+              accessibilityRole="button"
+              accessibilityLabel="Log out"
+              hitSlop={8}
+            >
+              <ThemedText type="small" style={styles.logoutText}>Log out</ThemedText>
+            </Pressable>
+          )}
+        </View>
 
         <Modal
           visible={modalVisible}
@@ -168,29 +295,21 @@ export default function HomeScreen() {
               onChange={setSelectedNode}
             />    
             
-            {imageUri ? (
+            {imageUri && (
               <View style={styles.imagePreviewContainer}>
                 <Image source={{ uri: imageUri }} style={styles.imagePreview} />
-                <View style={styles.imageActions}>
-                  <Button
-                    title="Change image"
-                    onPress={pickImage}
-                    style={styles.imageButton}
-                  />
-                  <Button
-                    title="Remove image"
-                    onPress={() => setImageUri(null)}
-                    style={styles.removeImageButton}
-                  />
-                </View>
+                <Button
+                  title="Remove photo"
+                  onPress={() => setImageUri(null)}
+                  style={styles.removeImageButton}
+                />
               </View>
-            ) : (
-              <Button
-                title="Add a Photo"
-                onPress={pickImage}
-                style={styles.addPhotoButton}
-              />
             )}
+            <Button
+              title={imageUri ? 'Change photo' : 'Add a photo'}
+              onPress={choosePhotoSource}
+              style={styles.photoSourceButton}
+            />
             <View style={styles.modalFooter}>
                 <Button
                     title="Cancel"
@@ -228,13 +347,53 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.four,
     alignItems: 'stretch',
     gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
+    paddingBottom: Spacing.three,
     maxWidth: MaxContentWidth,
   },
   heroSection: {
     alignItems: 'flex-start',
     justifyContent: 'flex-start',
     flex: 1,
+  },
+  authControls: {
+    alignSelf: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    marginTop: Spacing.two,
+    marginRight: Spacing.three,
+    transform: [{ translateY: Spacing.two }],
+  },
+  authTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+    maxWidth: '80%',
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one,
+    borderRadius: 12,
+    backgroundColor: 'rgba(49, 91, 60, 0.08)',
+  },
+  authIndicator: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  signedInIndicator: {
+    backgroundColor: '#4CAF50',
+  },
+  signedOutIndicator: {
+    backgroundColor: '#8b918c',
+  },
+  authEmail: {
+    flexShrink: 1,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  logoutText: {
+    color: '#4CAF50',
+    fontSize: 12,
+    lineHeight: 16,
   },
   code: {
     textTransform: 'uppercase',
@@ -258,6 +417,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     borderRadius: 12,
     marginTop: 'auto',
+    marginBottom: Spacing.four,
   },
   modalBackdrop: {
     flex: 1,
@@ -266,8 +426,8 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0, 0, 0, 0.5)",
   },
   modalContent: {
-    width: "85%",
-    padding: 24,
+    width: "80%",
+    padding: 18,
     borderRadius: 12,
     backgroundColor: "white",
   },
@@ -279,7 +439,7 @@ const styles = StyleSheet.create({
   modalFooter:{
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 48,
+    marginTop: 24,
   },
   plantCard: {
     flexDirection: 'row',
@@ -289,6 +449,9 @@ const styles = StyleSheet.create({
     marginVertical: 6,
     borderRadius: 12,
     backgroundColor: '#f1f6ef74',
+  },
+  plantCardPressed: {
+    opacity: 0.7,
   },
   plantList: {
     alignSelf: 'stretch',
@@ -315,7 +478,7 @@ const styles = StyleSheet.create({
   },
   input: {
     height: 40,
-    width: '50%',
+    width: '70%',
     borderColor: 'green',
     alignSelf: 'center',
     textAlign: 'center',
@@ -330,17 +493,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: 8,
   },
-  imageButton: {
-    flex: 1,
-    paddingHorizontal: 10,
-  },
-  addPhotoButton: {
+  photoSourceButton: {
     alignSelf: 'center',
     marginBottom: 12,
   },
   removeImageButton: {
     flex: 1,
-    paddingHorizontal: 10,
+    marginLeft: 12,
+    paddingHorizontal: Spacing.two,
     backgroundColor: '#a70000',
   },
   imagePreviewContainer: {
@@ -357,14 +517,9 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: '#dce8da',
   },
-  imageActions: {
-    flex: 1,
-    gap: 8,
-    marginLeft: 12,
-  },
   dropdown: {
     height: 40,
-    width: '50%',
+    width: '70%',
     alignSelf: 'center',
     borderColor: 'green',
     borderWidth: 2,

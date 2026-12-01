@@ -15,12 +15,7 @@ function PlantDropdown({style, pStyle, stStyle, inStyle, iStyle, value, onChange
     const data = [
         { label: 'Node 1', value: '1' },
         { label: 'Node 2', value: '2' },
-        { label: 'Node 3', value: '3' },
-        { label: 'Node 4', value: '4' },
-        { label: 'Node 5', value: '5' },
-        { label: 'Node 6', value: '6' },
-        { label: 'Node 7', value: '7' },
-        { label: 'Node 8', value: '8' },
+        { label: 'Test', value: '3' },
     ];
 
     return (
