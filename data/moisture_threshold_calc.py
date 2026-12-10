@@ -147,7 +147,7 @@ def estimate_thresholds(matched_events):
 
 def main():
     readings = load_firebase_readings()
-    events = load_watering_events()
+    events = load_watering_events(WATERING_LOG_PATH)
     matched = match_pre_watering_readings(readings, events)
     thresholds = estimate_thresholds(matched)
 
